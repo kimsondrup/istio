@@ -1,0 +1,14 @@
+apiVersion: release-notes/v2
+
+kind: feature
+
+area: traffic-management
+
+issue: []
+
+releaseNotes:
+- |
+    **Added** support for native nftables (`global.nativeNftables=true`) to the experimental Kata Containers mode of
+    Istio Ambient, which is enabled with the `EXPERIMENTAL_KATA_RUNTIMECLASS_NAMES` environment variable of Istio CNI.
+- |
+    **Fixed** an error when a Kata Containers pod is removed from the ambient mesh while IPv6 is enabled in Istio CNI.

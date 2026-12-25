@@ -109,11 +109,9 @@ func NewNftablesConfigurator(
 
 // CreateInpodRules creates nftables rules within a pod's network namespace
 func (cfg *NftablesConfigurator) CreateInpodRules(log *istiolog.Scope, podOverrides config.PodLevelOverrides) error {
-	// The kata-mode iptables path (EXPERIMENTAL_KATA_RUNTIMECLASS_NAMES) has
-	// no nftables equivalent today. Fail fast rather than silently emitting
-	// runc rules that don't match the kata pod's netns topology.
+	// Kata pods take a completely separate path -- see nftables_kata.go.
 	if podOverrides.Kata {
-		return fmt.Errorf("kata mode (EXPERIMENTAL_KATA_RUNTIMECLASS_NAMES) is not supported with the nftables traffic manager; use iptables")
+		return cfg.createInpodRulesKata(log, podOverrides)
 	}
 
 	log.Info("native nftables enabled, using nft rules for inpod traffic redirection")
@@ -400,7 +398,10 @@ func (cfg *NftablesConfigurator) AppendInpodRules(podOverrides config.PodLevelOv
 }
 
 // DeleteInpodRules removes nftables rules from a pod's network namespace
-func (cfg *NftablesConfigurator) DeleteInpodRules(log *istiolog.Scope, _ config.PodLevelOverrides) error {
+func (cfg *NftablesConfigurator) DeleteInpodRules(log *istiolog.Scope, podOverrides config.PodLevelOverrides) error {
+	if podOverrides.Kata {
+		cfg = cfg.ipv4Only()
+	}
 	log.Info("removing nftables inpod rules")
 
 	nft, err := cfg.nftProvider("", "")
@@ -631,6 +632,15 @@ func (cfg *NftablesConfigurator) addIstioNatTableRules(tx *knftables.Transaction
 			Type:     knftables.PtrTo(knftables.NATType),
 			Hook:     knftables.PtrTo(knftables.OutputHook),
 			Priority: knftables.PtrTo(knftables.DNATPriority),
+		},
+		{
+			// Only used in kata mode.
+			Name:     PostroutingChain,
+			Table:    AmbientNatTable,
+			Family:   knftables.InetFamily,
+			Type:     knftables.PtrTo(knftables.NATType),
+			Hook:     knftables.PtrTo(knftables.PostroutingHook),
+			Priority: knftables.PtrTo(knftables.SNATPriority),
 		},
 		{Name: IstioPreroutingChain, Table: AmbientNatTable, Family: knftables.InetFamily},
 		{Name: IstioOutputChain, Table: AmbientNatTable, Family: knftables.InetFamily},

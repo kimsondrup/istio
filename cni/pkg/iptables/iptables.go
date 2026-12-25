@@ -124,6 +124,14 @@ func (cfg *IptablesConfigurator) DeleteInpodRules(
 
 	log.Debug("deleting iptables rules")
 	cfg.executeDeleteCommands(log, podOverrides.Kata)
+	if podOverrides.Kata {
+		// Kata mode only adds the IPv4 rule and route.
+		ipv4Config := *cfg.cfg
+		ipv4Config.EnableIPv6 = false
+		ipv4Configurator := *cfg
+		ipv4Configurator.cfg = &ipv4Config
+		cfg = &ipv4Configurator
+	}
 	inpodErrs = append(inpodErrs, cfg.delInpodMarkIPRule(), cfg.delLoopbackRoute())
 	return errors.Join(inpodErrs...)
 }

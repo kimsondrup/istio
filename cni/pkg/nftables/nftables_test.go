@@ -108,6 +108,34 @@ func TestNftablesPodOverrides(t *testing.T) {
 	}
 }
 
+func TestNftablesKataRules(t *testing.T) {
+	for _, tt := range GetKataInPodTestCases() {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := constructTestConfig()
+			cfg.RedirectDNS = tt.redirectDNS
+			ext := &dep.DependenciesStub{}
+
+			mock := NewMockNftablesCapture()
+			originalProvider := nftProviderVar
+			nftProviderVar = func(_ knftables.Family, _ string) (builder.NftablesAPI, error) {
+				return mock, nil
+			}
+			defer func() {
+				nftProviderVar = originalProvider
+			}()
+
+			_, podConfigurator, err := NewNftablesConfigurator(cfg, cfg, ext, ext, iptables.EmptyNlDeps())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := podConfigurator.appendInpodRulesKata(tt.podOverrides, kataTestLayout()); err != nil {
+				t.Fatal(err)
+			}
+			compareToGolden(t, false, tt.name, mock.GetCapturedRules())
+		})
+	}
+}
+
 func TestNftablesHostRules(t *testing.T) {
 	cases := GetCommonHostTestCases()
 

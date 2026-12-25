@@ -42,7 +42,7 @@ var (
 			"this agent enrolled, and re-enroll the ones that do not. Disabled by default").Get()
 
 	// KataRuntimeClassNames is the set of RuntimeClass names for which the CNI
-	// should install the "kata mode" iptables rules (pod IP forwarded into a
+	// should install the "kata mode" iptables or nftables rules (pod IP forwarded into a
 	// guest VM over a tap interface, not locally bound in the pod netns).
 	// Comma-separated list; empty (the default) disables kata-mode detection
 	// entirely, preserving pre-existing behavior for all pods.

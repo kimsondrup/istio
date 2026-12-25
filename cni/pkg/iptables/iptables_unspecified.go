@@ -23,6 +23,20 @@ import (
 	istiolog "istio.io/istio/pkg/log"
 )
 
+// KataTapIface is the pod-netns device behind which a kata-mode workload runs.
+const KataTapIface = "tap0_kata"
+
+// KataInpodConfig describes the network layout of a kata-mode pod netns.
+type KataInpodConfig struct {
+	PodGatewayV4 netip.Addr
+	PodInterface string
+	PodIPv4      []netip.Addr
+}
+
+func PrepareKataInpod(_ *istiolog.Scope, _ config.PodLevelOverrides) (KataInpodConfig, error) {
+	return KataInpodConfig{}, errors.New("not implemented on this platform")
+}
+
 func (cfg *IptablesConfigurator) createInpodRulesKata(_ *istiolog.Scope, _ config.PodLevelOverrides) error {
 	return errors.New("not implemented on this platform")
 }

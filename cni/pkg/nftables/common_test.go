@@ -14,7 +14,52 @@
 
 package nftables
 
-import "istio.io/istio/cni/pkg/config"
+import (
+	"net/netip"
+
+	"istio.io/istio/cni/pkg/config"
+	"istio.io/istio/cni/pkg/iptables"
+)
+
+func kataTestLayout() iptables.KataInpodConfig {
+	return iptables.KataInpodConfig{
+		PodGatewayV4: netip.MustParseAddr("10.244.0.1"),
+		PodInterface: "eth0",
+		PodIPv4:      []netip.Addr{netip.MustParseAddr("10.244.0.5")},
+	}
+}
+
+func GetKataInPodTestCases() []struct {
+	name         string
+	redirectDNS  bool
+	podOverrides config.PodLevelOverrides
+} {
+	return []struct {
+		name         string
+		redirectDNS  bool
+		podOverrides config.PodLevelOverrides
+	}{
+		{
+			name:         "kata",
+			redirectDNS:  true,
+			podOverrides: config.PodLevelOverrides{Kata: true},
+		},
+		{
+			name:         "kata_ingress",
+			redirectDNS:  true,
+			podOverrides: config.PodLevelOverrides{Kata: true, IngressMode: true},
+		},
+		{
+			name:         "kata_dns_pod_disabled_and_on_globally",
+			redirectDNS:  true,
+			podOverrides: config.PodLevelOverrides{Kata: true, DNSProxy: config.PodDNSDisabled},
+		},
+		{
+			name:         "kata_dns_pod_enabled_and_off_globally",
+			podOverrides: config.PodLevelOverrides{Kata: true, DNSProxy: config.PodDNSEnabled},
+		},
+	}
+}
 
 func GetCommonInPodTestCases() []struct {
 	name         string

@@ -19,6 +19,7 @@ import (
 	"context"
 	"net/netip"
 	"os/exec"
+	"strings"
 	"sync"
 	"testing"
 
@@ -106,6 +107,106 @@ func TestPodIdempotentEquivalentRerun(t *testing.T) {
 
 			// The ruleset should be identical, despite the rerun
 			assert.Equal(t, firstPassDump, secondPassDump, "nftables ruleset should be identical after a second run")
+		})
+	}
+}
+
+func TestKataIdempotentRerunAndDelete(t *testing.T) {
+	setup(t)
+	originalNftProvider := nftProviderVar
+	nftProviderVar = func(_ knftables.Family, _ string) (builder.NftablesAPI, error) {
+		return builder.NewNftImpl("", "")
+	}
+	defer func() {
+		nftProviderVar = originalNftProvider
+	}()
+
+	for _, tt := range GetKataInPodTestCases() {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := constructTestConfig()
+			cfg.RedirectDNS = tt.redirectDNS
+			deps := &dep.RealDependencies{}
+			_, podConfigurator, err := NewNftablesConfigurator(cfg, cfg, deps, deps, iptables.EmptyNlDeps())
+			assert.NoError(t, err)
+
+			_, err = podConfigurator.appendInpodRulesKata(tt.podOverrides, kataTestLayout())
+			assert.NoError(t, err)
+			firstPassDump := dumpRuleset(t)
+			if firstPassDump == "" {
+				t.Fatal("expected a non-empty nftables ruleset")
+			}
+
+			_, err = podConfigurator.appendInpodRulesKata(tt.podOverrides, kataTestLayout())
+			assert.NoError(t, err)
+			assert.Equal(t, firstPassDump, dumpRuleset(t), "nftables ruleset should be identical after a second run")
+
+			assert.NoError(t, podConfigurator.DeleteInpodRules(log, tt.podOverrides))
+			assert.Equal(t, dumpRuleset(t), "")
+		})
+	}
+}
+
+// TestKataCreateAndDelete runs the whole pod setup against the kernel, including layout
+// discovery and routing, and checks that delete undoes it.
+func TestKataCreateAndDelete(t *testing.T) {
+	setup(t)
+	originalNftProvider := nftProviderVar
+	nftProviderVar = func(_ knftables.Family, _ string) (builder.NftablesAPI, error) {
+		return builder.NewNftImpl("", "")
+	}
+	defer func() {
+		nftProviderVar = originalNftProvider
+	}()
+
+	run := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("ip", args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("ip %v: %v: %s", args, err, out)
+		}
+		return string(out)
+	}
+	run("link", "set", "lo", "up")
+	run("link", "add", "katatest0", "type", "veth", "peer", "name", "katatest1")
+	defer run("link", "del", "katatest0")
+	run("addr", "add", "10.244.0.5/24", "dev", "katatest0")
+	// Kata mode rejects global IPv6 addresses, but link-local ones are fine.
+	run("link", "set", "katatest0", "up")
+	run("link", "set", "katatest1", "up")
+	run("route", "add", "default", "via", "10.244.0.1")
+	routing := func() string {
+		t.Helper()
+		return run("-4", "rule") + run("-6", "rule") + run("-4", "route", "show", "table", "all", "type", "local", "default") +
+			run("-6", "route", "show", "table", "all", "type", "local", "default")
+	}
+
+	for _, ipv6 := range []bool{false, true} {
+		t.Run(ipstr(ipv6), func(t *testing.T) {
+			cfg := constructTestConfig()
+			cfg.RedirectDNS = true
+			cfg.EnableIPv6 = ipv6
+			deps := &dep.RealDependencies{}
+			_, podConfigurator, err := NewNftablesConfigurator(cfg, cfg, deps, deps, iptables.RealNlDeps())
+			assert.NoError(t, err)
+			overrides := config.PodLevelOverrides{Kata: true}
+			before := routing()
+
+			assert.NoError(t, podConfigurator.CreateInpodRules(log, overrides))
+			rules, routes := dumpRuleset(t), routing()
+			if !strings.Contains(rules, `iifname "katatest0"`) || !strings.Contains(rules, "snat ip to 10.244.0.1") {
+				t.Fatalf("rules do not match the pod's layout:\n%s", rules)
+			}
+			if routes == before {
+				t.Fatal("no routing was added")
+			}
+			// The agent repeats this when it restarts.
+			assert.NoError(t, podConfigurator.CreateInpodRules(log, overrides))
+			assert.Equal(t, dumpRuleset(t), rules)
+			assert.Equal(t, routing(), routes)
+
+			assert.NoError(t, podConfigurator.DeleteInpodRules(log, overrides))
+			assert.Equal(t, dumpRuleset(t), "")
+			assert.Equal(t, routing(), before)
 		})
 	}
 }
